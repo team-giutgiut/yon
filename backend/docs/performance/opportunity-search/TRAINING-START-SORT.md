@@ -115,7 +115,7 @@ SQL 통계는 회차마다 통계를 초기화한 뒤 수집해 워밍업과 본
 
 ### 응답 동등성
 
-최종 교차 측정 전 두 이미지에서 첫 페이지, 중간 구간, 마지막과 범위 밖을 포함한 9페이지(0–2, 49–51, 6851–6853)의 응답 본문을 대조했다. 공고 143건의 ID와 순서, 시작일 오름차순 및 동일 날짜의 ID 내림차순, 전체 137,043건·6,853페이지와 각 페이지의 `hasNext`가 일치했다. 비교한 구간에 중복·누락이 없었고, 첫 페이지는 1단계 기준선과도 일치했다.
+최종 교차 측정 전 두 이미지에서 첫 페이지, 중간 구간, 마지막과 범위 밖을 포함한 9페이지(0–2, 49–51, 6851–6853)의 응답 본문을 대조했다. 공고 143건의 ID와 순서, 시작일 오름차순 및 동일 날짜의 ID 내림차순, 전체 137,043건·6,853페이지와 각 페이지의 `hasNext`가 일치했다. 비교한 구간에 중복·누락이 없었고, 첫 페이지는 12월 22일 기준선과도 일치했다.
 
 ## 한계 및 향후 검증 범위
 
@@ -132,7 +132,7 @@ SQL 통계는 회차마다 통계를 초기화한 뒤 수집해 워밍업과 본
 | 기준 위치 | 보존 기록 |
 | --- | --- |
 | `perf-data/opportunity-load/standalone/`의 `analysis/2026-12-21/search-repeat-2/` | 병목 발견 당시 부하 집계, 관측 SQL 및 JIT ON 진단 계획 |
-| 같은 위치의 `search/training-start-baseline-2026-12-22/` | 1단계 기준선, DB 지문, 첫 페이지 응답 |
+| 같은 위치의 `search/training-start-baseline-2026-12-22/` | 12월 22일 기준선, DB 지문, 첫 페이지 응답 |
 | 같은 위치의 `analysis/2026-12-22/training-start-sql-ab/`, `analysis/2026-12-22/training-start-sql-ab-recovery/` | 첫 실행의 SQL·지문과 복구 실행의 JIT OFF 계획, 정합성 및 회차 집계 |
 | 같은 위치의 `search/training-start-before-after-2026-12-22/`, `search/training-start-before-after-2026-12-22-retry/` | 중단 사유, 완료된 부분 회차와 호스트 메모리 샘플 |
 | 같은 위치의 `search/training-start-before-after-2026-12-22-memory-recheck/` | 최종 `comparison-summary.json`, 응답 동등성, 6회 k6 원표본·DB 통계·JFR·호스트 메모리 |
