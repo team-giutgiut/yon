@@ -578,9 +578,7 @@ public class OpportunitySearchService {
     ) {
         // 날짜 미확인 공고는 유지하되 뒤로 보내고, 동률은 ID로 고정한다.
         query.orderBy(
-                criteriaBuilder.asc(criteriaBuilder.selectCase()
-                        .when(criteriaBuilder.isNull(date), 1).otherwise(0)),
-                criteriaBuilder.asc(date),
+                criteriaBuilder.asc(date, Nulls.LAST),
                 criteriaBuilder.desc(root.get("id"))
         );
     }
