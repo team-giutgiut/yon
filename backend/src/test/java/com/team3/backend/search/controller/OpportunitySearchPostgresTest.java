@@ -32,6 +32,7 @@ import com.team3.backend.opportunity.service.TrainingCourseNormalizationService;
 import com.team3.backend.preference.domain.entity.UserOpportunityPreference;
 import com.team3.backend.region.directory.RegionDirectory;
 import com.team3.backend.region.domain.entity.Region;
+import com.team3.backend.search.controller.OpportunityCategoryDisplayPostgresTest.SqlCapture;
 import com.team3.backend.user.domain.entity.Role;
 import com.team3.backend.user.domain.entity.User;
 
@@ -54,6 +55,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -71,6 +73,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -78,7 +81,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @Testcontainers
 @ActiveProfiles("test")
-@SpringBootTest
+@SpringBootTest(properties = "spring.jpa.properties.hibernate.session_factory.statement_inspector="
+        + "com.team3.backend.search.controller.OpportunityCategoryDisplayPostgresTest$SqlCapture")
 @AutoConfigureMockMvc
 @Transactional
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -1253,6 +1257,71 @@ class OpportunitySearchPostgresTest {
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andReturn();
         assertEquals(List.of(trainingNear.getId()), opportunityIds(combinedTraining));
+    }
+
+    @Test
+    void trainingStartSortKeepsCurrentVersionDatesAndNullsInStablePageOrder() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        Opportunity revised = opportunity("PG start revised", OpportunityType.VOCATIONAL_TRAINING);
+        Opportunity late = opportunity("PG start late", OpportunityType.VOCATIONAL_TRAINING);
+        Opportunity sameDate = opportunity("PG start tie", OpportunityType.VOCATIONAL_TRAINING);
+        Opportunity unknown = opportunity("PG start null", OpportunityType.VOCATIONAL_TRAINING);
+        Opportunity missingDetail = opportunity("PG start missing detail", OpportunityType.VOCATIONAL_TRAINING);
+        Opportunity newerUnknown = opportunity("PG start newer null", OpportunityType.VOCATIONAL_TRAINING);
+        trainingDetail(revised, today.plusDays(4));
+        OpportunityVersion replacement = OpportunityVersion.builder()
+                .opportunity(revised).versionNo(2)
+                .normalizedSnapshot(Map.of("title", revised.getTitle()))
+                .personalizationStatus(PersonalizationStatus.UNKNOWN)
+                .normalizationVersion("1").build();
+        entityManager.persist(replacement);
+        revised.changeCurrentVersion(replacement);
+        trainingDetail(revised, today.plusDays(1));
+        trainingDetail(late, today.plusDays(3));
+        trainingDetail(sameDate, today.plusDays(1));
+        trainingDetail(unknown, null);
+        trainingDetail(newerUnknown, null);
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Long> ids = new ArrayList<>();
+        List<String> statements;
+        SqlCapture.start();
+        try {
+            for (int page = 0; page < 3; page++) {
+                MvcResult result = mockMvc.perform(get("/api/opportunities")
+                                .param("type", "VOCATIONAL_TRAINING").param("sort", "START_DATE_ASC")
+                                .param("page", String.valueOf(page)).param("size", "2"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.totalElements").value(6))
+                        .andExpect(jsonPath("$.totalPages").value(3))
+                        .andExpect(jsonPath("$.hasNext").value(page < 2))
+                        .andReturn();
+                ids.addAll(opportunityIds(result));
+            }
+        } finally {
+            statements = SqlCapture.stop();
+        }
+
+        assertEquals(List.of(sameDate.getId(), revised.getId(), late.getId(), newerUnknown.getId(),
+                missingDetail.getId(), unknown.getId()), ids);
+
+        List<String> lists = statements.stream()
+                .filter(sql -> sql.contains(" from application.opportunities ") && sql.contains(" order by "))
+                .toList();
+        assertEquals(3, lists.size(), statements::toString);
+        for (String sql : lists) {
+            assertEquals(1, StringUtils.countOccurrencesOf(sql, "training_course_details"), sql);
+            assertTrue(sql.matches(".* order by \\(select .*\\)(?: asc)?(?: nulls last)?,\\s*\\w+\\.id desc .*"), sql);
+        }
+        List<String> counts = statements.stream()
+                .filter(sql -> sql.startsWith("select count(") && sql.contains(" from application.opportunities "))
+                .toList();
+        assertFalse(counts.isEmpty(), statements::toString);
+        for (String sql : counts) {
+            assertFalse(sql.contains("training_course_details"), sql);
+            assertFalse(sql.contains(" order by "), sql);
+        }
     }
 
     private static List<Long> opportunityIds(MvcResult result) throws Exception {

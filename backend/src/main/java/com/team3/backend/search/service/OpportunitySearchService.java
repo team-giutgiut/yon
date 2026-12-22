@@ -577,10 +577,9 @@ public class OpportunitySearchService {
             CriteriaBuilder criteriaBuilder, Subquery<LocalDate> date
     ) {
         // 날짜 미확인 공고는 유지하되 뒤로 보내고, 동률은 ID로 고정한다.
+        // NULLS LAST로 시작일 상관 서브쿼리가 두 정렬 키에 반복 전개되어 중복 실행되는 것을 막는다.
         query.orderBy(
-                criteriaBuilder.asc(criteriaBuilder.selectCase()
-                        .when(criteriaBuilder.isNull(date), 1).otherwise(0)),
-                criteriaBuilder.asc(date),
+                criteriaBuilder.asc(date, Nulls.LAST),
                 criteriaBuilder.desc(root.get("id"))
         );
     }
