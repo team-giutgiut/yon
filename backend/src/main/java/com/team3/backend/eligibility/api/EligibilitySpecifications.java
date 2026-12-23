@@ -39,7 +39,14 @@ public final class EligibilitySpecifications {
     private EligibilitySpecifications() {
     }
 
-    /** 사용자의 최신 판정 결과 상태가 statuses 중 하나인 기회. statuses가 비어 있으면 아무것도 고르지 않는다 */
+    /**
+     * 사용자의 최신 판정 결과 상태가 {@code statuses} 중 하나인 기회. 빈 상태 목록이면 아무것도 고르지 않는다.
+     *
+     * <p>현재 버전이 있는 기회를 전제로 다른 검색 조건과 {@code AND}로 결합한다.
+     * 바깥 쿼리의 {@code currentVersion INNER JOIN}은 현재 버전이 없는 기회를 조건 평가 전에 제외하므로
+     * {@code OR}/{@code NOT} 합성 시 기존 상관 {@code EXISTS}와 결과가 달라질 수 있다.
+     * 현재 버전의 조건 묶음이 {@code NULL}이면 {@code NOT IN}이 {@code UNKNOWN}으로 평가될 수 있다.
+     */
     public static Specification<Opportunity> statusIn(Long userId, Collection<EligibilityStatus> statuses, LocalDate today) {
         Objects.requireNonNull(userId, "userId");
         Objects.requireNonNull(statuses, "statuses");

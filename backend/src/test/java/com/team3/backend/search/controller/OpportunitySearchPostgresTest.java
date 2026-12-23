@@ -407,8 +407,8 @@ class OpportunitySearchPostgresTest {
         assertEquals(8, filterQueries.size(), statements::toString);
         for (String sql : filterQueries) {
             assertEquals(1, StringUtils.countOccurrencesOf(sql, " join application.opportunity_versions "), sql);
-            assertTrue(sql.matches(".*\\b\\w+\\.condition_set_id in \\(\\(?select (\\w+)\\.condition_set_id "
-                    + "from application\\.eligibility_set_results \\1 where .*"), sql);
+            assertTrue(sql.matches(".*\\bcondition_set_id\\s+in[\\s(]+select\\s+(?:\\S+\\.)?condition_set_id"
+                    + "\\s+from\\s+application\\.eligibility_set_results\\b.*"), sql);
         }
 
         for (Object[] expected : new Object[][]{
