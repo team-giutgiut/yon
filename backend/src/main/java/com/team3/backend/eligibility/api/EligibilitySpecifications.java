@@ -6,6 +6,7 @@ import com.team3.backend.eligibility.domain.entity.EligibilityStatus;
 import com.team3.backend.eligibility.dto.EligibilityResultFreshness;
 import com.team3.backend.eligibility.service.EligibilityResultService;
 import com.team3.backend.opportunity.domain.entity.Opportunity;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -56,14 +57,14 @@ public final class EligibilitySpecifications {
             currentProfileVersion.select(p.get("profileVersion")).where(cb.equal(p.get("userId"), userId));
 
             Path<LocalDate> validUntil = r.get("validUntil");
-            result.select(r.get("id")).where(
+            result.select(r.get("conditionSetId")).where(
                     cb.equal(r.get("userId"), userId),
-                    cb.equal(r.get("conditionSetId"), root.get("currentVersion").get("conditionSetId")),
                     cb.equal(r.get("profileVersion"), currentProfileVersion),
                     cb.equal(r.get("ruleVersion"), EligibilityResultService.RULE_VERSION),
                     cb.or(validUntil.isNull(), cb.greaterThan(validUntil, today)),
                     r.get("eligibilityStatus").in(wanted));
-            return cb.exists(result);
+            // 현재 버전을 바깥에서 결합해 판정 서브쿼리의 버전 ID 중복 집계를 피한다.
+            return root.join("currentVersion", JoinType.INNER).<Long>get("conditionSetId").in(result);
         };
     }
 }
