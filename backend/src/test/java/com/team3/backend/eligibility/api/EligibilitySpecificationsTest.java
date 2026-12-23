@@ -118,6 +118,20 @@ class EligibilitySpecificationsTest {
         resultByOpportunity.put(opportunityWithVersion(sharedSet).getId(), shared);
         resultByOpportunity.put(opportunityWithVersion(sharedSet).getId(), shared);
 
+        Long previousSet = EligibilityResultFixtures.newConditionSet(em);
+        Opportunity revised = opportunityWithVersion(previousSet);
+        persistResult(USER, previousSet, PROFILE_VERSION, RULE, null, ELIGIBLE);
+        Long replacementSet = EligibilityResultFixtures.newConditionSet(em);
+        OpportunityVersion replacement = OpportunityVersion.builder()
+                .opportunity(revised).versionNo(2).normalizedSnapshot(Map.of())
+                .personalizationStatus(PersonalizationStatus.UNKNOWN)
+                .normalizationVersion("test").conditionSetId(replacementSet).build();
+        em.persist(replacement);
+        revised.changeCurrentVersion(replacement);
+        currentSetByOpportunity.put(revised.getId(), replacementSet);
+        resultByOpportunity.put(revised.getId(),
+                persistResult(USER, replacementSet, PROFILE_VERSION, RULE, null, NOT_ELIGIBLE));
+
         Opportunity withoutVersion = Opportunity.builder()
                 .opportunityType(OpportunityType.YOUTH_POLICY).title("현재 버전 없음").build();
         em.persist(withoutVersion);
@@ -139,7 +153,8 @@ class EligibilitySpecificationsTest {
 
     @Test
     void 여러_상태를_한_번에_거르고_건수도_같다() {
-        Specification<Opportunity> spec = EligibilitySpecifications.statusIn(USER, List.of(ELIGIBLE, POSSIBLY_ELIGIBLE), TODAY);
+        Specification<Opportunity> spec =
+                EligibilitySpecifications.statusIn(USER, List.of(ELIGIBLE, POSSIBLY_ELIGIBLE, ELIGIBLE), TODAY);
         Set<Long> expected = expected(Set.of(ELIGIBLE, POSSIBLY_ELIGIBLE));
 
         assertThat(ids(spec)).containsExactlyInAnyOrderElementsOf(expected);

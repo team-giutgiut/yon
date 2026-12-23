@@ -370,29 +370,46 @@ class OpportunitySearchPostgresTest {
         assertEquals(12, opportunityIds(unfiltered).size());
 
         List<Long> eligibleIds = new ArrayList<>();
-        for (int page = 0; page < 3; page++) {
-            MvcResult result = mockMvc.perform(get("/api/opportunities").with(user(principal))
-                            .param("keyword", "PG eligibility")
-                            .param("eligibilityStatuses", "ELIGIBLE")
-                            .param("page", String.valueOf(page)).param("size", "1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.totalElements").value(3))
-                    .andExpect(jsonPath("$.totalPages").value(3))
-                    .andReturn();
-            eligibleIds.addAll(opportunityIds(result));
-        }
-        assertEquals(Set.of(eligible.getId(), trainingToday.getId(), trainingPast.getId()),
-                new HashSet<>(eligibleIds));
-        assertEquals(3, new HashSet<>(eligibleIds).size());
+        List<String> statements;
+        SqlCapture.start();
+        try {
+            for (int page = 0; page < 3; page++) {
+                MvcResult result = mockMvc.perform(get("/api/opportunities").with(user(principal))
+                                .param("keyword", "PG eligibility").param("sort", "LATEST")
+                                .param("eligibilityStatuses", "ELIGIBLE")
+                                .param("page", String.valueOf(page)).param("size", "1"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.totalElements").value(3))
+                        .andExpect(jsonPath("$.totalPages").value(3))
+                        .andExpect(jsonPath("$.hasNext").value(page < 2))
+                        .andReturn();
+                eligibleIds.addAll(opportunityIds(result));
+            }
 
-        MvcResult combinedStatuses = mockMvc.perform(get("/api/opportunities").with(user(principal))
-                        .param("keyword", "PG eligibility")
-                        .param("eligibilityStatuses", "ELIGIBLE,POSSIBLY_ELIGIBLE"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(4))
-                .andReturn();
-        assertEquals(Set.of(eligible.getId(), possible.getId(), trainingToday.getId(), trainingPast.getId()),
-                new HashSet<>(opportunityIds(combinedStatuses)));
+            MvcResult combinedStatuses = mockMvc.perform(get("/api/opportunities").with(user(principal))
+                            .param("eligibilityStatuses", "ELIGIBLE,POSSIBLY_ELIGIBLE").param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(4))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.hasNext").value(true))
+                    .andReturn();
+            assertEquals(List.of(trainingPast.getId(), trainingToday.getId()), opportunityIds(combinedStatuses));
+        } finally {
+            statements = SqlCapture.stop();
+        }
+        assertEquals(List.of(trainingPast.getId(), trainingToday.getId(), eligible.getId()), eligibleIds);
+
+        List<String> filterQueries = statements.stream()
+                .filter(sql -> sql.contains(" from application.opportunities ") && sql.contains("eligibility_status in"))
+                .toList();
+        assertEquals(4, filterQueries.stream().filter(sql -> sql.startsWith("select count(")).count(),
+                statements::toString);
+        assertEquals(8, filterQueries.size(), statements::toString);
+        for (String sql : filterQueries) {
+            assertEquals(1, StringUtils.countOccurrencesOf(sql, " join application.opportunity_versions "), sql);
+            assertTrue(sql.matches(".*\\bcondition_set_id\\s+in[\\s(]+select\\s+(?:\\S+\\.)?condition_set_id"
+                    + "\\s+from\\s+application\\.eligibility_set_results\\b.*"), sql);
+        }
 
         for (Object[] expected : new Object[][]{
                 {"NOT_ELIGIBLE", notEligible.getId()}, {"UNKNOWN", unknown.getId()}
