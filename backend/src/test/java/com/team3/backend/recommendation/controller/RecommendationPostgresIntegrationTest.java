@@ -30,6 +30,7 @@ import com.team3.backend.opportunity.domain.entity.TrainingCourseDetail;
 import com.team3.backend.opportunity.domain.entity.ValidationStatus;
 import com.team3.backend.preference.domain.entity.UserOpportunityPreference;
 import com.team3.backend.preference.service.PreferenceService;
+import com.team3.backend.recommendation.domain.repository.RecommendationCandidateRepository;
 import com.team3.backend.recommendation.dto.RecommendationEligibleCandidate;
 import com.team3.backend.recommendation.service.RecommendationCandidateService;
 import com.team3.backend.recommendation.service.RecommendationEligibilityService;
@@ -68,6 +69,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -108,6 +110,7 @@ class RecommendationPostgresIntegrationTest {
     @Autowired private RecommendationSelectionService selectionService;
     @Autowired private EligibilityProfileService profileService;
     @Autowired private RecommendationCandidateService candidateService;
+    @Autowired private RecommendationCandidateRepository candidateRepository;
     @Autowired private RecommendationInterestMatcher interestMatcher;
     @Autowired private RecommendationEligibilityService eligibilityService;
     @Autowired private PreferenceService preferenceService;
@@ -131,6 +134,7 @@ class RecommendationPostgresIntegrationTest {
         Opportunity high = policy("우선 정책", "일자리", "취업", 2);
         regionRow(high.getCurrentVersion(), oldRegion, RegionRole.RESIDENCE);
         high.changeCurrentVersion(newVersion(high, 2));
+        high.updateSummary("갱신된 정책", "일자리", "취업", null, null);
         window(high.getCurrentVersion(), 2);
         Opportunity medium = policy("관련 정책", "주거", "생활", 5);
         Opportunity training = training("직업훈련", "정보통신", "정보기술", 10);
@@ -163,6 +167,15 @@ class RecommendationPostgresIntegrationTest {
                 .andExpect(status().isUnauthorized());
         List<Map<String, Object>> items = recommendations(owner);
         assertEquals(List.of(high.getId(), medium.getId(), training.getId(), possible.getId()), ids(items));
+        assertEquals("갱신된 정책", items.getFirst().get("title"));
+        var ranked = candidateRepository.findTopPerGroup(owner.getId(), TODAY, false,
+                Set.of("취업"), Set.of("주거"), Set.of("정보기술"), 5);
+        assertEquals(4, ranked.size());
+        assertEquals(Set.copyOf(ids(items)), Set.copyOf(ranked.stream().map(row -> row.row().opportunityId()).toList()));
+        var highRow = ranked.stream().map(RecommendationCandidateRepository.TopCandidateRow::row)
+                .filter(row -> row.opportunityId().equals(high.getId())).findFirst().orElseThrow();
+        assertEquals(high.getCurrentVersion().getId(), highRow.versionId());
+        assertEquals("갱신된 정책", highRow.title());
         assertEquals(List.of("ELIGIBLE", "ELIGIBLE", "POSSIBLY_ELIGIBLE", "POSSIBLY_ELIGIBLE"),
                 items.stream().map(item -> item.get("eligibilityStatus")).toList());
         assertEquals(true, items.getFirst().get("saved"));
@@ -344,6 +357,10 @@ class RecommendationPostgresIntegrationTest {
             assertTrue(oneItemSql.stream().anyMatch(sql -> sql.contains("user_opportunity_preferences")));
             assertTrue(oneItemSql.stream().anyMatch(sql -> sql.contains("opportunity_regions")));
             assertTrue(oneItemSql.stream().anyMatch(sql -> sql.contains("opportunity_versions")));
+            String topSql = oneItemSql.stream().filter(sql -> sql.contains("row_number() over"))
+                    .findFirst().orElseThrow().replaceAll("\\s+", " ");
+            assertTrue(topSql.contains("from (select * from ranked where rn <= "));
+            assertTrue(topSql.contains("join opportunities o on o.id = t.id"));
             // 읽기 전용: SELECT 또는 쓰기가 없는 CTE 조회(그룹별 상위 후보)만 실행된다
             assertTrue(oneItemSql.stream().map(sql -> sql.stripLeading().toLowerCase()).allMatch(sql -> sql.startsWith("select")
                     || (sql.startsWith("with") && !sql.matches("(?s).*\\b(insert|update|delete|merge)\\b.*"))));
