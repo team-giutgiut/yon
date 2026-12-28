@@ -58,7 +58,7 @@ public class RecommendationCandidateRepository {
                   and (r.valid_until is null or r.valid_until > :today)
                   and r.eligibility_status in (:recommendable)
             ), candidate as (
-                select o.id, v.id as version_id, o.opportunity_type, o.title, o.category, o.sub_category, o.detail_category,
+                select o.id, v.id as version_id, o.opportunity_type, o.sub_category, o.detail_category,
                        o.created_at, f.eligibility_status, pc.sub_hit, pc.category_hit,
                        case when o.opportunity_type = :policy then (
                                 select min(w.end_date) from application_windows w
@@ -100,7 +100,7 @@ public class RecommendationCandidateRepository {
                        case when cast(c.created_at as date) between :newFrom and :today then 0 else 1 end as new_rank
                 from candidate c
             ), grouped as (
-                select m.*,
+                select m.id, m.version_id, m.eligibility_status, m.match_level, m.priority_date, m.new_rank,
                        case when m.match_level = :levelUnrestricted then 'U-' || m.eligibility_status
                             else m.eligibility_status || '-' || case when m.match_level = :levelHigh then 'HIGH' else 'MEDIUM' end
                        end as grp,
@@ -114,9 +114,10 @@ public class RecommendationCandidateRepository {
                            order by g.band, g.priority_date asc nulls last, g.new_rank, g.id desc) as rn
                 from grouped g
             )
-            select id, version_id, opportunity_type, title, category, sub_category, detail_category, created_at,
-                   match_level, eligibility_status
-            from ranked where rn <= :limit
+            select t.id, t.version_id, o.opportunity_type, o.title, o.category, o.sub_category,
+                   o.detail_category, o.created_at, t.match_level, t.eligibility_status
+            from (select * from ranked where rn <= :limit) t
+            join opportunities o on o.id = t.id
             """;
 
     @PersistenceContext
