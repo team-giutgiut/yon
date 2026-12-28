@@ -70,6 +70,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -357,10 +358,14 @@ class RecommendationPostgresIntegrationTest {
             assertTrue(oneItemSql.stream().anyMatch(sql -> sql.contains("user_opportunity_preferences")));
             assertTrue(oneItemSql.stream().anyMatch(sql -> sql.contains("opportunity_regions")));
             assertTrue(oneItemSql.stream().anyMatch(sql -> sql.contains("opportunity_versions")));
-            String topSql = oneItemSql.stream().filter(sql -> sql.contains("row_number() over"))
-                    .findFirst().orElseThrow().replaceAll("\\s+", " ");
-            assertTrue(topSql.contains("from (select * from ranked where rn <= "));
-            assertTrue(topSql.contains("join opportunities o on o.id = t.id"));
+            String topSql = oneItemSql.stream()
+                    .filter(Pattern.compile("(?i)\\brow_number\\s*\\(").asPredicate())
+                    .findFirst().orElseThrow();
+            Pattern lateOpportunityJoin = Pattern.compile(
+                    "(?is)\\bfrom\\s+ranked\\b.*?\\bwhere\\b.*?\\brn[\\s)]*<=.*?"
+                            + "\\bjoin\\s+(?:\\w+\\s*\\.\\s*)?opportunities\\b");
+            assertTrue(lateOpportunityJoin.matcher(topSql).find(),
+                    "그룹별 상위 행을 제한한 뒤 공고를 결합해야 한다");
             // 읽기 전용: SELECT 또는 쓰기가 없는 CTE 조회(그룹별 상위 후보)만 실행된다
             assertTrue(oneItemSql.stream().map(sql -> sql.stripLeading().toLowerCase()).allMatch(sql -> sql.startsWith("select")
                     || (sql.startsWith("with") && !sql.matches("(?s).*\\b(insert|update|delete|merge)\\b.*"))));
