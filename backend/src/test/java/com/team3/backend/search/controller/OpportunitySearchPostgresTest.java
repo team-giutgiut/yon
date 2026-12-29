@@ -1027,16 +1027,21 @@ class OpportunitySearchPostgresTest {
         window(openFar, PeriodType.FIXED, today.minusDays(1), today.plusDays(3), ValidationStatus.VALID);
         window(upcomingNear, PeriodType.FIXED, today.plusDays(1), today.plusDays(1), ValidationStatus.VALID);
         window(openNear, PeriodType.FIXED, today.minusDays(1), today.plusDays(1), ValidationStatus.VALID);
+        window(openNear, PeriodType.FIXED, null, today, ValidationStatus.VALID);
         window(openTied, PeriodType.FIXED, today.minusDays(1), today.plusDays(1), ValidationStatus.VALID);
+        window(openTied, PeriodType.FIXED, today, today, ValidationStatus.VALID);
         window(openMissing, PeriodType.FIXED, today.minusDays(1), null, ValidationStatus.VALID);
         window(openMixed, PeriodType.FIXED, today.minusDays(1), today.plusDays(8), ValidationStatus.VALID);
         window(openMixed, PeriodType.FIXED, today.plusDays(1), today.plusDays(1), ValidationStatus.VALID);
+        window(openMixed, PeriodType.ALWAYS, null, null, ValidationStatus.VALID);
         window(upcomingFar, PeriodType.FIXED, today.plusDays(1), today.plusDays(20), ValidationStatus.VALID);
         window(upcomingMulti, PeriodType.FIXED, today.plusDays(1), today.plusDays(10), ValidationStatus.VALID);
         window(upcomingMulti, PeriodType.FIXED, today.plusDays(1), today.plusDays(2), ValidationStatus.VALID);
         window(upcomingMissing, PeriodType.FIXED, today.plusDays(1), null, ValidationStatus.VALID);
+        window(upcomingMissing, PeriodType.CLOSED, null, null, ValidationStatus.VALID);
         window(alwaysOld, PeriodType.ALWAYS, null, null, ValidationStatus.VALID);
         window(alwaysNew, PeriodType.ALWAYS, null, null, ValidationStatus.VALID);
+        window(alwaysNew, PeriodType.FIXED, today.plusDays(1), today.plusDays(1), ValidationStatus.VALID);
         window(closedOld, PeriodType.FIXED, today.minusDays(11), today.minusDays(10), ValidationStatus.VALID);
         window(closedNear, PeriodType.FIXED, today.minusDays(2), today.minusDays(1), ValidationStatus.VALID);
         window(closedMulti, PeriodType.FIXED, today.minusDays(9), today.minusDays(8), ValidationStatus.VALID);
@@ -1093,10 +1098,48 @@ class OpportunitySearchPostgresTest {
                         .param("deadlineTo", today.plusDays(3).toString())
                         .param("sort", "DEADLINE_PRIORITY"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.totalElements").value(7))
                 .andReturn();
         assertEquals(List.of(openTied.getId(), openNear.getId(), openFar.getId(),
-                openMixed.getId(), upcomingNear.getId(), upcomingMulti.getId()), opportunityIds(filtered));
+                openMixed.getId(), upcomingNear.getId(), upcomingMulti.getId(), alwaysNew.getId()),
+                opportunityIds(filtered));
+    }
+
+    @Test
+    void deadlinePriorityLimitsStatusSubqueriesToTheListOrdering() throws Exception {
+        opportunity("PG deadline SQL first", OpportunityType.YOUTH_POLICY);
+        opportunity("PG deadline SQL second", OpportunityType.YOUTH_POLICY);
+        entityManager.flush();
+        entityManager.clear();
+
+        List<String> statements;
+        SqlCapture.start();
+        try {
+            mockMvc.perform(get("/api/opportunities")
+                            .param("type", "YOUTH_POLICY").param("sort", "DEADLINE_PRIORITY").param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.hasNext").value(true));
+        } finally {
+            statements = SqlCapture.stop();
+        }
+
+        List<String> lists = statements.stream()
+                .filter(sql -> sql.contains(" from application.opportunities ") && sql.contains(" order by "))
+                .toList();
+        assertEquals(1, lists.size(), statements::toString);
+        String ordering = lists.getFirst().substring(lists.getFirst().indexOf(" order by "));
+        assertEquals(11, StringUtils.countOccurrencesOf(ordering, "exists"), ordering);
+        assertEquals(2, StringUtils.countOccurrencesOf(ordering, "min("), ordering);
+        assertEquals(1, StringUtils.countOccurrencesOf(ordering, "max("), ordering);
+
+        List<String> counts = statements.stream()
+                .filter(sql -> sql.startsWith("select count(") && sql.contains(" from application.opportunities "))
+                .toList();
+        assertEquals(1, counts.size(), statements::toString);
+        assertFalse(counts.getFirst().contains("application_windows"), counts::toString);
+        assertFalse(counts.getFirst().contains(" order by "), counts::toString);
     }
 
     @Test
