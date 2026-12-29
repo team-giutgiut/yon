@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 
 /** 정규화된 공고를 검색하고 현재 페이지의 신청 가능성·저장 상태를 표시한다. */
 @Service
@@ -495,29 +496,33 @@ public class OpportunitySearchService {
             Root<Opportunity> root, CriteriaQuery<?> query,
             CriteriaBuilder criteriaBuilder, LocalDate today
     ) {
-        Predicate open = ApplicationStatusSpecifications.hasStatus(ApplicationStatus.OPEN, today)
-                .toPredicate(root, query, criteriaBuilder);
-        Predicate upcoming = ApplicationStatusSpecifications.hasStatus(ApplicationStatus.UPCOMING, today)
-                .toPredicate(root, query, criteriaBuilder);
-        Predicate alwaysOpen = ApplicationStatusSpecifications.hasStatus(ApplicationStatus.ALWAYS_OPEN, today)
-                .toPredicate(root, query, criteriaBuilder);
-        Predicate closed = ApplicationStatusSpecifications.hasStatus(ApplicationStatus.CLOSED, today)
-                .toPredicate(root, query, criteriaBuilder);
+        // ApplicationStatusSpecifications의 상태 판정 순서와 현재 버전의 VALID 기간 조건을 유지한다.
+        Predicate open = deadlineWindowExists(root, query, criteriaBuilder,
+                window -> ApplicationStatusSpecifications.open(window, criteriaBuilder, today));
+        Predicate alwaysOpen = deadlineWindowExists(root, query, criteriaBuilder,
+                window -> ApplicationStatusSpecifications.always(window, criteriaBuilder));
+        Predicate upcoming = deadlineWindowExists(root, query, criteriaBuilder,
+                window -> ApplicationStatusSpecifications.upcoming(window, criteriaBuilder, today));
+        Predicate closed = deadlineWindowExists(root, query, criteriaBuilder,
+                window -> ApplicationStatusSpecifications.closed(window, criteriaBuilder, today));
 
         // 공고 상태는 공통 판정으로 정하고, 대표 마감일만 그 상태에 해당하는 FIXED 기간에서 고른다.
         Subquery<LocalDate> openDeadline = deadlineForStatus(root, query, criteriaBuilder, today, ApplicationStatus.OPEN);
         Subquery<LocalDate> upcomingDeadline = deadlineForStatus(root, query, criteriaBuilder, today, ApplicationStatus.UPCOMING);
         Subquery<LocalDate> closedDeadline = deadlineForStatus(root, query, criteriaBuilder, today, ApplicationStatus.CLOSED);
+        // CASE 분기 순서로 상태를 판정해 앞선 상태의 EXISTS를 다시 검사하지 않는다.
         Expression<Integer> priority = criteriaBuilder.<Integer>selectCase()
-                .when(open, 0).when(upcoming, 1).when(alwaysOpen, 2).when(closed, 3).otherwise(4);
+                .when(open, 0).when(alwaysOpen, 2).when(upcoming, 1).when(closed, 3).otherwise(4);
         // 같은 Criteria 식을 여러 정렬 항목에 다시 쓰면 그 횟수만큼 서브쿼리가 다시 펼쳐진다.
         // 그래서 하나의 대표 날짜를 공유하지 않고, 오름차순 묶음과 내림차순 묶음의 날짜를 각각 한 번씩만 만든다.
         // 상태(priority)가 첫 정렬 키라 각 식은 자기 상태 묶음 안에서만 값을 가지고 나머지 묶음에서는 NULL이다.
+        Expression<LocalDate> noDeadline = criteriaBuilder.nullLiteral(LocalDate.class);
         Expression<LocalDate> ascendingDate = criteriaBuilder.<LocalDate>selectCase()
-                .when(open, openDeadline).when(upcoming, upcomingDeadline)
-                .otherwise(criteriaBuilder.nullLiteral(LocalDate.class));
+                .when(open, openDeadline).when(alwaysOpen, noDeadline).when(upcoming, upcomingDeadline)
+                .otherwise(noDeadline);
         Expression<LocalDate> descendingDate = criteriaBuilder.<LocalDate>selectCase()
-                .when(closed, closedDeadline).otherwise(criteriaBuilder.nullLiteral(LocalDate.class));
+                .when(criteriaBuilder.or(open, alwaysOpen, upcoming), noDeadline).when(closed, closedDeadline)
+                .otherwise(noDeadline);
         // 날짜 미확인 공고는 상태 묶음 뒤로 보낸다. 내림차순은 NULL이 앞서는 것이 기본이라 명시한다.
         query.orderBy(
                 criteriaBuilder.asc(priority),
@@ -525,6 +530,20 @@ public class OpportunitySearchService {
                 criteriaBuilder.desc(descendingDate, Nulls.LAST),
                 criteriaBuilder.desc(root.get("id"))
         );
+    }
+
+    private static Predicate deadlineWindowExists(
+            Root<Opportunity> root, CriteriaQuery<?> query,
+            CriteriaBuilder criteriaBuilder, Function<Root<ApplicationWindow>, Predicate> condition
+    ) {
+        Subquery<Long> subquery = query.subquery(Long.class);
+        Root<ApplicationWindow> window = subquery.from(ApplicationWindow.class);
+        subquery.select(window.get("id")).where(
+                criteriaBuilder.equal(window.get("version"), root.get("currentVersion")),
+                criteriaBuilder.equal(window.get("validationStatus"), ValidationStatus.VALID),
+                condition.apply(window)
+        );
+        return criteriaBuilder.exists(subquery);
     }
 
     private static Subquery<LocalDate> deadlineForStatus(
