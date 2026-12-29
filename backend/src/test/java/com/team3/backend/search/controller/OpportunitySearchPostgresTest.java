@@ -1015,6 +1015,7 @@ class OpportunitySearchPostgresTest {
         Opportunity upcomingMulti = opportunity("PG priority upcoming multi", OpportunityType.YOUTH_POLICY);
         Opportunity upcomingMissing = opportunity("PG priority upcoming missing", OpportunityType.YOUTH_POLICY);
         Opportunity alwaysOld = opportunity("PG priority always old", OpportunityType.YOUTH_POLICY);
+        Opportunity alwaysWithClosedWindow = opportunity("PG priority always with closed window", OpportunityType.YOUTH_POLICY);
         Opportunity alwaysNew = opportunity("PG priority always new", OpportunityType.YOUTH_POLICY);
         Opportunity closedOld = opportunity("PG priority closed old", OpportunityType.YOUTH_POLICY);
         Opportunity closedNear = opportunity("PG priority closed near", OpportunityType.YOUTH_POLICY);
@@ -1040,6 +1041,10 @@ class OpportunitySearchPostgresTest {
         window(upcomingMissing, PeriodType.FIXED, today.plusDays(1), null, ValidationStatus.VALID);
         window(upcomingMissing, PeriodType.CLOSED, null, null, ValidationStatus.VALID);
         window(alwaysOld, PeriodType.ALWAYS, null, null, ValidationStatus.VALID);
+        window(alwaysOld, PeriodType.FIXED, today.plusDays(1), today.plusDays(10), ValidationStatus.VALID);
+        window(alwaysOld, PeriodType.FIXED, today.minusDays(11), today.minusDays(10), ValidationStatus.VALID);
+        window(alwaysWithClosedWindow, PeriodType.ALWAYS, null, null, ValidationStatus.VALID);
+        window(alwaysWithClosedWindow, PeriodType.FIXED, today.minusDays(11), today.minusDays(10), ValidationStatus.VALID);
         window(alwaysNew, PeriodType.ALWAYS, null, null, ValidationStatus.VALID);
         window(alwaysNew, PeriodType.FIXED, today.plusDays(1), today.plusDays(1), ValidationStatus.VALID);
         window(closedOld, PeriodType.FIXED, today.minusDays(11), today.minusDays(10), ValidationStatus.VALID);
@@ -1053,7 +1058,8 @@ class OpportunitySearchPostgresTest {
 
         List<Long> expected = List.of(openTied.getId(), openNear.getId(), openFar.getId(),
                 openMixed.getId(), openMissing.getId(), upcomingNear.getId(), upcomingMulti.getId(),
-                upcomingFar.getId(), upcomingMissing.getId(), alwaysNew.getId(), alwaysOld.getId(),
+                upcomingFar.getId(), upcomingMissing.getId(), alwaysNew.getId(), alwaysWithClosedWindow.getId(),
+                alwaysOld.getId(),
                 closedNear.getId(), closedMulti.getId(), closedOld.getId(), closedMissing.getId(),
                 unknownNew.getId(), unknownOld.getId());
         List<Long> pagedIds = new ArrayList<>();
@@ -1064,7 +1070,7 @@ class OpportunitySearchPostgresTest {
                             .param("sort", "DEADLINE_PRIORITY")
                             .param("page", String.valueOf(page)).param("size", "3"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.totalElements").value(17))
+                    .andExpect(jsonPath("$.totalElements").value(18))
                     .andExpect(jsonPath("$.totalPages").value(6))
                     .andExpect(jsonPath("$.hasNext").value(page < 5))
                     .andReturn();
@@ -1076,9 +1082,9 @@ class OpportunitySearchPostgresTest {
         for (Object[] group : new Object[][]{
                 {"OPEN", expected.subList(0, 5)},
                 {"UPCOMING", expected.subList(5, 9)},
-                {"ALWAYS_OPEN", expected.subList(9, 11)},
-                {"CLOSED", expected.subList(11, 15)},
-                {"UNKNOWN", expected.subList(15, 17)}
+                {"ALWAYS_OPEN", expected.subList(9, 12)},
+                {"CLOSED", expected.subList(12, 16)},
+                {"UNKNOWN", expected.subList(16, 18)}
         }) {
             MvcResult result = mockMvc.perform(get("/api/opportunities")
                             .param("keyword", "PG priority")

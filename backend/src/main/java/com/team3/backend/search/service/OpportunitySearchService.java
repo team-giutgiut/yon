@@ -496,6 +496,7 @@ public class OpportunitySearchService {
             Root<Opportunity> root, CriteriaQuery<?> query,
             CriteriaBuilder criteriaBuilder, LocalDate today
     ) {
+        // ApplicationStatusSpecifications의 상태 판정 순서와 현재 버전의 VALID 기간 조건을 유지한다.
         Predicate open = deadlineWindowExists(root, query, criteriaBuilder,
                 window -> ApplicationStatusSpecifications.open(window, criteriaBuilder, today));
         Predicate alwaysOpen = deadlineWindowExists(root, query, criteriaBuilder,
